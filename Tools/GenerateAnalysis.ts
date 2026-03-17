@@ -101,6 +101,200 @@ function byCategory(metrics: MetricRow[], cat: string): MetricRow[] {
 }
 
 // ============================================================================
+// PRIVATØKONOMI — KONSEKVENSANALYSE
+// ============================================================================
+
+function generatePrivatøkonomiSection(metrics: MetricRow[]): string {
+  const styringsrente = find(metrics, "NB_STYRINGSRENTE");
+  const kpi = find(metrics, "14700_total");
+  const boligNasj = find(metrics, "OmsBorFriSalg_pris");
+  const strom = find(metrics, "NORDPOOL_NO1");
+  const fyllingsgrad = find(metrics, "NVE_MAGASIN");
+  const ledighet = find(metrics, "13760_ledighet");
+
+  let md = `## Privatøkonomi — Konsekvensanalyse\n\n`;
+  md += `*Offentlig ansatt med gjennomsnittlig lønn, boliglån (~3 MNOK), bil og hytte.*\n\n`;
+
+  // Boliglån
+  const rente = styringsrente?.value ?? null;
+  const kpiVal = kpi?.value ?? null;
+  if (rente !== null) {
+    md += `**Boliglån:** `;
+    if (rente >= 4.0) {
+      const mndKost = Math.round((3_000_000 * (rente / 100 + 0.015)) / 12);
+      md += `Styringsrenten på ${rente.toFixed(2)}% gir effektiv boliglånsrente rundt ${(rente + 1.5).toFixed(1)}% — et lån på 3 MNOK koster ~${mndKost.toLocaleString("nb-NO")} kr/mnd i renter. `;
+      if (kpiVal && kpiVal > 3.0) {
+        md += `Med KPI på ${kpiVal.toFixed(1)}% er kjøpekraften under press — kutt i flytende utgifter er mer effektivt enn å vente på rentekutt.\n\n`;
+      } else {
+        md += `Renten er trolig nær toppen — hold fast i eksisterende avtale og refinansier ved første kutt.\n\n`;
+      }
+    } else if (rente < 2.5) {
+      md += `Renten er lav (${rente.toFixed(2)}%) og gunstig tid å binde deler av lånet kortsiktig (1–2 år) dersom renten forventes å stige.\n\n`;
+    } else {
+      md += `Styringsrenten er moderat (${rente.toFixed(2)}%) — normal belastning. Vurder fastrente på hytte dersom du forventer stigende rente.\n\n`;
+    }
+  }
+
+  // Strøm og hytte
+  const stromVal = strom?.value ?? null;
+  if (stromVal !== null) {
+    md += `**Strøm (bolig og hytte):** `;
+    if (stromVal > 100) {
+      const totalpris = Math.round(stromVal * 1.8);
+      md += `Spotpris ${stromVal.toFixed(0)} øre/kWh — med nettleie og avgifter rundt ${totalpris} øre/kWh totalt. `;
+      const fill = fyllingsgrad?.value ?? null;
+      if (fill !== null && fill < 45) {
+        md += `Fyllingsgraden (${fill.toFixed(1)}%) er under normalt — lite sannsynlig med prisfall kommende uker. Vurder timespris-abonnement og flytt strømforbruk til natten.\n\n`;
+      } else {
+        md += `Fyllingsgraden er OK — prisene kan normalisere seg innen få uker.\n\n`;
+      }
+    } else {
+      md += `Strømprisene er moderate (${stromVal.toFixed(0)} øre/kWh) — ingen akutt bekymring for energiregningen.\n\n`;
+    }
+  }
+
+  // Kjøpekraft
+  if (kpiVal !== null) {
+    md += `**Kjøpekraft:** `;
+    if (kpiVal > 3.0) {
+      md += `KPI på ${kpiVal.toFixed(1)}% er over Norges Banks mål. Offentlig sektor-lønnsoppgjør gir typisk 4–5% vekst — marginalt reelt. Mat, strøm og tjenester trekker mest. Gjennomgå faste abonnementer og refinansier dyr gjeld.\n\n`;
+    } else if (kpiVal < 2.0) {
+      md += `Lav inflasjon (${kpiVal.toFixed(1)}%) — kjøpekraften er godt bevart. Gunstig å planlegge større kjøp nå.\n\n`;
+    } else {
+      md += `Moderat inflasjon (${kpiVal.toFixed(1)}%) — normalt press. Ingen spesielle tiltak nødvendig.\n\n`;
+    }
+  }
+
+  // Jobbsikkerhet
+  const ledighetVal = ledighet?.value ?? null;
+  if (ledighetVal !== null) {
+    md += `**Jobbsikkerhet:** `;
+    if (ledighetVal < 4.0) {
+      md += `Arbeidsledighet på ${ledighetVal.toFixed(1)}% — svært trygt arbeidsmarked. Offentlig sektor er robuste mot konjunktursvingninger.\n\n`;
+    } else if (ledighetVal < 5.5) {
+      md += `Arbeidsledigheten er stigende (${ledighetVal.toFixed(1)}%), men offentlig sektor er godt skjermet. Lavere risiko enn privat sektor.\n\n`;
+    } else {
+      md += `Arbeidsledigheten (${ledighetVal.toFixed(1)}%) er merkbar — selv offentlig sektor kan se budsjettstramninger. Følg kommunale/statlige budsjettmeldinger.\n\n`;
+    }
+  }
+
+  // Boligpris
+  const boligTrend = boligNasj?.trend1y ?? null;
+  if (boligTrend !== null) {
+    md += `**Boligverdi:** `;
+    if (boligTrend > 5) {
+      md += `Boligprisene stiger (${pct(boligTrend)} siste år) — nettoverdien på primærbolig og hytte øker. Refinansiering til lavere rente kan bli mer aktuelt.\n\n`;
+    } else if (boligTrend < -2) {
+      md += `Boligprisene faller (${pct(boligTrend)} siste år) — ikke ideelt om du selger snart. Langsiktig perspektiv er viktigere enn kortsiktige svingninger.\n\n`;
+    } else {
+      md += `Boligprisene er stabile (${pct(boligTrend)} siste år) — verken press for å selge eller hastverk med refinansiering.\n\n`;
+    }
+  }
+
+  return md;
+}
+
+// ============================================================================
+// AKSJEMARKED — OVERORDNET RETNING
+// ============================================================================
+
+function generateAksjemarkedSection(metrics: MetricRow[]): string {
+  const osebx = find(metrics, "OSEBX");
+  const brent = find(metrics, "BRENT_CRUDE");
+  const styringsrente = find(metrics, "NB_STYRINGSRENTE");
+  const bnp = find(metrics, "KNRMakroHov_BNP");
+  const ledighet = find(metrics, "13760_ledighet");
+
+  let md = `## Aksjemarked — Overordnet retning\n\n`;
+
+  const brentVal = brent?.value ?? null;
+  const brentTrend = brent?.trend1y ?? null;
+  const rente = styringsrente?.value ?? null;
+  const bnpTrend = bnp?.trend1y ?? null;
+  const osebxTrend = osebx?.trend1y ?? null;
+  const ledighetTrend = ledighet?.trend1y ?? null;
+
+  let bullSignals = 0;
+  let bearSignals = 0;
+  const signals: string[] = [];
+
+  // Oljepris
+  if (brentVal !== null) {
+    if (brentVal > 80) {
+      bullSignals++;
+      signals.push(`✅ **Oljepris:** Brent ${brentVal.toFixed(0)} $/fat — støtter energisektoren (>30% av OSEBX)`);
+    } else if (brentVal < 60) {
+      bearSignals++;
+      signals.push(`⚠️ **Oljepris:** Brent ${brentVal.toFixed(0)} $/fat — press på norske energiaksjer og statsfinanser`);
+    } else {
+      signals.push(`➡️ **Oljepris:** Brent ${brentVal.toFixed(0)} $/fat — nøytralt for Oslo Børs`);
+    }
+  }
+
+  // Rente
+  if (rente !== null) {
+    if (rente > 3.5) {
+      bearSignals++;
+      signals.push(`⚠️ **Rente:** ${rente.toFixed(2)}% — høy kapital-kostnad, særlig for vekstaksjer og eiendom`);
+    } else if (rente <= 2.5) {
+      bullSignals++;
+      signals.push(`✅ **Rente:** ${rente.toFixed(2)}% — gunstig for aksjer generelt`);
+    } else {
+      signals.push(`➡️ **Rente:** ${rente.toFixed(2)}% — moderat, nøytral effekt`);
+    }
+  }
+
+  // BNP-vekst
+  if (bnpTrend !== null) {
+    if (bnpTrend > 2.0) {
+      bullSignals++;
+      signals.push(`✅ **Vekst:** Fastlands-BNP ${pct(bnpTrend)} — støtter inntjening i konsumsektoren`);
+    } else if (bnpTrend < 0) {
+      bearSignals++;
+      signals.push(`⚠️ **Vekst:** BNP negativ (${pct(bnpTrend)}) — resesjonsrisiko`);
+    } else {
+      signals.push(`➡️ **Vekst:** Fastlands-BNP ${pct(bnpTrend)} — moderat, nøytral`);
+    }
+  }
+
+  // Arbeidsledighet (stigende = bearish for forbruk)
+  if (ledighetTrend !== null && ledighetTrend > 10) {
+    bearSignals++;
+    signals.push(`⚠️ **Ledighet:** Stigende (${pct(ledighetTrend)} siste år) — demper privat forbruk`);
+  }
+
+  // OSEBX momentum
+  if (osebxTrend !== null) {
+    if (osebxTrend > 10) {
+      signals.push(`📈 **OSEBX momentum:** +${osebxTrend.toFixed(1)}% siste år`);
+    } else if (osebxTrend < -10) {
+      signals.push(`📉 **OSEBX momentum:** ${osebxTrend.toFixed(1)}% siste år`);
+    } else if (osebxTrend !== null) {
+      signals.push(`➡️ **OSEBX momentum:** ${pct(osebxTrend)} siste år`);
+    }
+  }
+
+  md += signals.join("\n") + "\n\n";
+
+  // Retningskonklusjon
+  md += `**Overordnet retning: `;
+  if (bullSignals > bearSignals + 1) {
+    md += `Forsiktig positiv 📈**\n`;
+    md += `Makrobildet støtter Oslo Børs, drevet av oljepris og BNP-vekst. Energi- og finansaksjer er mest attraktivt. Høy rente er en motvekt — unngå høy eksponering mot rente-sensitiv eiendom og vekstaksjer.\n`;
+  } else if (bearSignals > bullSignals + 1) {
+    md += `Forsiktig negativ 📉**\n`;
+    md += `Makrobildet er krevende. Defensiv posisjonering foretrekkes — eksport/energi fremfor innenlandsk forbruk og vekstaksjer. Obligasjoner og high-yield ved rentekutt.\n`;
+  } else {
+    md += `Nøytral ➡️**\n`;
+    md += `Motstridende signaler gir ikke klar retning. Hold eksisterende allokering — unngå store rebalanseringer til makrobildet klarner (neste rentemøte / BNP-rapport).\n`;
+  }
+
+  md += `\n*Dette er en makrobasert indikasjon basert på nøkkelmetrics — ikke finansiell rådgivning. Konsulter en rådgiver for personlige investeringsbeslutninger.*\n`;
+
+  return md;
+}
+
+// ============================================================================
 // RAPPORT-GENERERING
 // ============================================================================
 
@@ -150,6 +344,11 @@ function generateReport(metrics: MetricRow[]): string {
   }
   if (strom) md += `- **Strømpris NO1** er ${fmt(strom)}\n`;
   if (osebx) md += `- **Oslo Børs (OSEBX)** er ${fmt(osebx)} (${pct(osebx.trend1y)} siste år)\n`;
+
+  md += `\n---\n\n`;
+  md += generatePrivatøkonomiSection(metrics);
+  md += `\n---\n\n`;
+  md += generateAksjemarkedSection(metrics);
 
   md += `
 ---
@@ -336,11 +535,14 @@ function generateReport(metrics: MetricRow[]): string {
 // MAIN
 // ============================================================================
 
+const NEXTCLOUD_REPORTS_DIR = "/home/kim/Nextcloud/Areas/FINANS/RAPPORTER-NO";
+
 async function main() {
   const { values } = parseArgs({
     args: Bun.argv.slice(2),
     options: {
       output: { type: "string" },
+      save: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
     allowPositionals: false,
@@ -351,7 +553,11 @@ async function main() {
 GenerateAnalysis.ts — Generer norsk økonomirapport
 
 Usage:
-  bun run GenerateAnalysis.ts [--output=path/to/rapport.md]
+  bun run GenerateAnalysis.ts [--output=path/to/rapport.md] [--save]
+
+Options:
+  --output=PATH   Lagre til spesifisert fil (stdout hvis ikke angitt)
+  --save          Lagre datert rapport til ${NEXTCLOUD_REPORTS_DIR}/
 
 Krever: nor-metrics-current.csv (kjør UpdateSubstrateMetrics.ts først)
 `);
@@ -368,6 +574,12 @@ Krever: nor-metrics-current.csv (kjør UpdateSubstrateMetrics.ts først)
     if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(values.output, report, "utf-8");
     console.error(`Rapport lagret: ${values.output}`);
+  } else if (values.save) {
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const outPath = `${NEXTCLOUD_REPORTS_DIR}/${dateStr}-norsk-okonomi.md`;
+    if (!existsSync(NEXTCLOUD_REPORTS_DIR)) mkdirSync(NEXTCLOUD_REPORTS_DIR, { recursive: true });
+    writeFileSync(outPath, report, "utf-8");
+    console.error(`Rapport lagret: ${outPath}`);
   } else {
     console.log(report);
   }

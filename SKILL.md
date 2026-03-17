@@ -15,6 +15,9 @@ description: Norske økonomiske indikatorer fra SSB, Norges Bank, NVE og Nordpoo
 
 If this directory exists, load and apply any PREFERENCES.md, configurations, or resources found there.
 
+**Privatøkonomi-profil:**
+For personalisert konsekvensanalyse, les `~/.claude/PAI/USER/PRIVATØKONOMI.md` og bruk tallene der (restgjeld, rente, månedskostnad, sparing) i stedet for generiske estimater i `generatePrivatøkonomiSection()`.
+
 ## 🚨 MANDATORY: Voice Notification
 
 **Send before any action:**
@@ -51,6 +54,26 @@ Running the **WorkflowName** workflow in the **NORMetrics** skill to ACTION...
 |----------|-------------|----------|
 | **UpdateData** | Hent live data, oppdater Substrate | "oppdater metrics", "refresh data", "hent SSB-data" |
 | **GetCurrentState** | Fullstendig økonomianalyse | "norsk økonomi", "NOR metrics", "hvordan går det?" |
+| **GenerateReport** | Generer datert rapport og lagre til Nextcloud | "lag rapport", "generer rapport", "lagre rapport", "datert rapport" |
+
+### Report Output
+
+Daterte rapporter lagres til: `/home/kim/Nextcloud/Areas/FINANS/RAPPORTER-NO/`
+
+Format: `YYYY-MM-DD-norsk-okonomi.md`
+
+Kjør via: `bun run ~/.claude/skills/NORMetrics/Tools/GenerateAnalysis.ts --save`
+
+### Report Structure
+
+1. **Sammendrag** — 4-5 kulepunkter med hovedtrender
+2. **Privatøkonomi — Konsekvensanalyse** — boliglån, strøm/hytte, kjøpekraft, jobbsikkerhet
+3. **Aksjemarked — Overordnet retning** — bull/bear-signaler + retningskonklusjon
+4. **Nåsituasjon** — tabell med nøkkelmetrics
+5. **Trendanalyse per kategori** — alle kategorier
+6. **Kryss-metrisk analyse** — sammenhenger mellom metrics
+7. **Mønstre og avvik** — historiske ekstremer og momentumskifter
+8. **Kilder** — SSB, Norges Bank, NVE, Nordpool, FRED
 
 ## Metric Categories
 
