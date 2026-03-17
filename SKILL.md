@@ -15,8 +15,16 @@ description: Norske økonomiske indikatorer fra SSB, Norges Bank, NVE og Nordpoo
 
 If this directory exists, load and apply any PREFERENCES.md, configurations, or resources found there.
 
-**Privatøkonomi-profil:**
-For personalisert konsekvensanalyse, les `~/.claude/PAI/USER/PRIVATØKONOMI.md` og bruk tallene der (restgjeld, rente, månedskostnad, sparing) i stedet for generiske estimater i `generatePrivatøkonomiSection()`.
+**Privatøkonomi-profil (OBLIGATORISK for GetCurrentState og GenerateReport):**
+Les `~/.claude/PAI/USER/PRIVATØKONOMI.md` FØR du genererer privatøkonomi-seksjonen.
+Bruk faktiske tall derfra direkte i analysen — ikke generiske estimater:
+- Trukket gjeld og bank → boliglån-omtale
+- Månedlige rentekostnader → faktisk kostnadstall i teksten
+- Nettoinntekt → kjøpekraft-referanse
+- Hyttelån/billån/studielån-status → inkluder/ekskluder disse seksjonene
+
+`GenerateAnalysis.ts` gjør dette automatisk via `loadProfile()` når kjørt som CLI.
+Når du (LLM) genererer rapporten direkte, les filen og bruk verdiene eksplisitt.
 
 ## 🚨 MANDATORY: Voice Notification
 

@@ -18,6 +18,78 @@ const SUBSTRATE_PATH = join(
   "Substrate/Data/NOR-Common-Metrics"
 );
 
+const PROFILE_PATH = join(process.env.HOME || "", ".claude/PAI/USER/PRIVATØKONOMI.md");
+
+// ============================================================================
+// PRIVATØKONOMI-PROFIL — leses fra ~/.claude/PAI/USER/PRIVATØKONOMI.md
+// Ingen persondata lagres her. Skillfiler er generiske.
+// ============================================================================
+
+interface ProfileData {
+  loanDebt: number | null;          // Trukket gjeld (kr)
+  loanRate: number | null;          // Effektiv rente (%)
+  loanMonthlyCost: number | null;   // Siste månedlige rentekostnad (kr)
+  loanBank: string | null;          // Bank
+  netMonthlyIncome: number | null;  // Nettoinntekt normalemåned (kr)
+  annualGross: number | null;       // Årsgrunnlønn (kr)
+  hasHytteLoan: boolean;
+  hasCarLoan: boolean;
+  hasStudentLoan: boolean;
+}
+
+function parseNOK(s: string): number | null {
+  // Håndterer "1 606 582", "7 147", "42 000" (mellomrom som tusenskilletegn)
+  const cleaned = s.replace(/\s/g, "").replace(",", ".");
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? null : n;
+}
+
+function loadProfile(): ProfileData {
+  const empty: ProfileData = {
+    loanDebt: null, loanRate: null, loanMonthlyCost: null, loanBank: null,
+    netMonthlyIncome: null, annualGross: null,
+    hasHytteLoan: false, hasCarLoan: false, hasStudentLoan: false,
+  };
+
+  if (!existsSync(PROFILE_PATH)) return empty;
+
+  const text = readFileSync(PROFILE_PATH, "utf-8");
+
+  const match = (pattern: RegExp) => text.match(pattern);
+
+  // Trukket gjeld
+  const debtM = match(/Trukket gjeld:\*\*\s*([\d\s]+)\s*kr/);
+  const loanDebt = debtM ? parseNOK(debtM[1]) : null;
+
+  // Effektiv rente — tar første tall i "~5,3–5,4%" eller "5,34%"
+  const rateM = match(/Effektiv rente[^:]*:\*\*\s*~?([\d,]+)/);
+  const loanRate = rateM ? parseNOK(rateM[1]) : null;
+
+  // Siste månedlige rentekostnad — foretrekker april-tall (siste), ellers første
+  const costM = match(/Månedlige rentekostnader:\*\*\s*[\d\s]+\s*kr[^\/]*\/\s*([\d\s]+)\s*kr/) ||
+                match(/Månedlige rentekostnader:\*\*\s*([\d\s]+)\s*kr/);
+  const loanMonthlyCost = costM ? parseNOK(costM[1]) : null;
+
+  // Bank
+  const bankM = match(/\*\*Bank:\*\*\s*([^\n\r\[]+)/);
+  const loanBank = bankM ? bankM[1].trim() : null;
+
+  // Nettoinntekt normalemåned — tar første tall i "~42 000–44 000"
+  const netM = match(/Nettoinntekt \(normalemåned\):\*\*\s*~?([\d\s]+)\s*kr/);
+  const netMonthlyIncome = netM ? parseNOK(netM[1]) : null;
+
+  // Årsgrunnlønn
+  const grossM = match(/Årsgrunnlønn:\*\*\s*([\d\s]+)\s*kr/);
+  const annualGross = grossM ? parseNOK(grossM[1]) : null;
+
+  // Booleans
+  const hasHytteLoan = !text.includes("Ikke lån på hytte") && /Hyttelån[\s\S]{0,200}Restgjeld/.test(text);
+  const hasCarLoan = !text.includes("Ikke lån på bil") && /Billån[\s\S]{0,200}Restgjeld/.test(text);
+  const hasStudentLoan = !text.includes("nedbetalt") || /Studielån[\s\S]{0,100}[\d]{4,}/.test(text);
+
+  return { loanDebt, loanRate, loanMonthlyCost, loanBank, netMonthlyIncome, annualGross, hasHytteLoan, hasCarLoan, hasStudentLoan };
+}
+
 // ============================================================================
 // LES SUBSTRATE-DATA
 // ============================================================================
@@ -104,64 +176,92 @@ function byCategory(metrics: MetricRow[], cat: string): MetricRow[] {
 // PRIVATØKONOMI — KONSEKVENSANALYSE
 // ============================================================================
 
-function generatePrivatøkonomiSection(metrics: MetricRow[]): string {
+function generatePrivatøkonomiSection(metrics: MetricRow[], profile: ProfileData): string {
   const styringsrente = find(metrics, "NB_STYRINGSRENTE");
-  const kpi = find(metrics, "14700_total");
+  const kpi = find(metrics, "14700_12mnd");          // 12-mnd endringstakt, ikke indeksverdi
   const boligNasj = find(metrics, "OmsBorFriSalg_pris");
-  const strom = find(metrics, "NORDPOOL_NO1");
+  const strom = find(metrics, "STROM_NO1", "NORDPOOL_NO1");
   const fyllingsgrad = find(metrics, "NVE_MAGASIN");
   const ledighet = find(metrics, "13760_ledighet");
 
-  let md = `## Privatøkonomi — Konsekvensanalyse\n\n`;
-  md += `*Offentlig ansatt med gjennomsnittlig lønn, boliglån (~3 MNOK), bil og hytte.*\n\n`;
+  // Bruker profildata der tilgjengelig, ellers generiske estimater
+  const hasProfile = profile.loanDebt !== null || profile.netMonthlyIncome !== null;
+  const profileNote = hasProfile ? "" : " *(generiske estimater — fyll inn ~/.claude/PAI/USER/PRIVATØKONOMI.md)*";
+
+  let md = `## Privatøkonomi — Konsekvensanalyse${profileNote}\n\n`;
 
   // Boliglån
   const rente = styringsrente?.value ?? null;
   const kpiVal = kpi?.value ?? null;
   if (rente !== null) {
     md += `**Boliglån:** `;
+
+    // Bruk faktisk gjeld og kostnad fra profil hvis tilgjengelig
+    const gjeld = profile.loanDebt ?? 3_000_000;
+    const faktiskMndKost = profile.loanMonthlyCost;
+    const bankStr = profile.loanBank ? ` (${profile.loanBank})` : "";
+    const gjeldStr = Math.round(gjeld / 1000) + "k";
+
+    if (faktiskMndKost !== null) {
+      md += `Rammelån${bankStr} på ${gjeldStr} kr koster ${faktiskMndKost.toLocaleString("nb-NO")} kr/mnd i renter ved styringsrente ${rente.toFixed(2)}%. `;
+    } else {
+      const estimertKost = Math.round((gjeld * (rente / 100 + 0.015)) / 12);
+      md += `Lån på ${gjeldStr} kr koster ~${estimertKost.toLocaleString("nb-NO")} kr/mnd i renter ved effektiv rente ~${(rente + 1.5).toFixed(1)}%. `;
+    }
+
     if (rente >= 4.0) {
-      const mndKost = Math.round((3_000_000 * (rente / 100 + 0.015)) / 12);
-      md += `Styringsrenten på ${rente.toFixed(2)}% gir effektiv boliglånsrente rundt ${(rente + 1.5).toFixed(1)}% — et lån på 3 MNOK koster ~${mndKost.toLocaleString("nb-NO")} kr/mnd i renter. `;
       if (kpiVal && kpiVal > 3.0) {
-        md += `Med KPI på ${kpiVal.toFixed(1)}% er kjøpekraften under press — kutt i flytende utgifter er mer effektivt enn å vente på rentekutt.\n\n`;
+        md += `Med KPI på ${kpiVal.toFixed(1)}% er kjøpekraften under press — kutt flytende utgifter fremfor å vente på rentekutt.\n\n`;
       } else {
-        md += `Renten er trolig nær toppen — hold fast i eksisterende avtale og refinansier ved første kutt.\n\n`;
+        md += `Renten er trolig nær toppen — hold eksisterende avtale og refinansier ved første kutt.\n\n`;
       }
     } else if (rente < 2.5) {
-      md += `Renten er lav (${rente.toFixed(2)}%) og gunstig tid å binde deler av lånet kortsiktig (1–2 år) dersom renten forventes å stige.\n\n`;
+      md += `Lav rente — gunstig å binde kortsiktig (1–2 år) om stigende rente forventes.\n\n`;
     } else {
-      md += `Styringsrenten er moderat (${rente.toFixed(2)}%) — normal belastning. Vurder fastrente på hytte dersom du forventer stigende rente.\n\n`;
+      md += `Moderat rentenivå — normal belastning.\n\n`;
     }
   }
 
-  // Strøm og hytte
+  // Strøm og hytte — sjekk profil for Norgespris eller annen fastprisavtale
   const stromVal = strom?.value ?? null;
   if (stromVal !== null) {
     md += `**Strøm (bolig og hytte):** `;
-    if (stromVal > 100) {
+    // Norgespris-deteksjon: les profil for "Norgespris" eller fast pris
+    const hasNorgespris = existsSync(PROFILE_PATH) &&
+      readFileSync(PROFILE_PATH, "utf-8").includes("Norgespris");
+
+    if (hasNorgespris) {
+      const spotDiff = stromVal - 50;
+      if (spotDiff > 20) {
+        md += `Spotpris ${stromVal.toFixed(0)} øre/kWh, men du har **Norgespris (50 øre/kWh fast)** — du sparer ~${spotDiff.toFixed(0)} øre/kWh inntil forbrukstaket (5 000 kWh/mnd bolig, 1 000 kWh/mnd hytte). Avtalen løper til des. 2026.\n\n`;
+      } else {
+        md += `Spotpris ${stromVal.toFixed(0)} øre/kWh — Norgespris (50 øre fast) gir begrenset gevinst ved dette prisnivået.\n\n`;
+      }
+    } else if (stromVal > 100) {
       const totalpris = Math.round(stromVal * 1.8);
       md += `Spotpris ${stromVal.toFixed(0)} øre/kWh — med nettleie og avgifter rundt ${totalpris} øre/kWh totalt. `;
       const fill = fyllingsgrad?.value ?? null;
       if (fill !== null && fill < 45) {
-        md += `Fyllingsgraden (${fill.toFixed(1)}%) er under normalt — lite sannsynlig med prisfall kommende uker. Vurder timespris-abonnement og flytt strømforbruk til natten.\n\n`;
+        md += `Fyllingsgraden (${fill.toFixed(1)}%) er under normalt — lite sannsynlig med prisfall. Vurder timespris-abonnement og flytt forbruk til natten.\n\n`;
       } else {
-        md += `Fyllingsgraden er OK — prisene kan normalisere seg innen få uker.\n\n`;
+        md += `Fyllingsgraden er OK — prisene kan normalisere seg.\n\n`;
       }
     } else {
-      md += `Strømprisene er moderate (${stromVal.toFixed(0)} øre/kWh) — ingen akutt bekymring for energiregningen.\n\n`;
+      md += `Strømprisene er moderate (${stromVal.toFixed(0)} øre/kWh) — ingen akutt bekymring.\n\n`;
     }
   }
 
   // Kjøpekraft
   if (kpiVal !== null) {
     md += `**Kjøpekraft:** `;
+    const netIncome = profile.netMonthlyIncome;
+    const incomeStr = netIncome ? `${netIncome.toLocaleString("nb-NO")} kr/mnd` : "typisk offentlig lønn";
     if (kpiVal > 3.0) {
-      md += `KPI på ${kpiVal.toFixed(1)}% er over Norges Banks mål. Offentlig sektor-lønnsoppgjør gir typisk 4–5% vekst — marginalt reelt. Mat, strøm og tjenester trekker mest. Gjennomgå faste abonnementer og refinansier dyr gjeld.\n\n`;
+      md += `KPI på ${kpiVal.toFixed(1)}% spiser av ${incomeStr}. Offentlig sektor-oppgjør gir typisk 4–5% — marginalt reelt. Gjennomgå faste abonnementer og refinansier dyr gjeld.\n\n`;
     } else if (kpiVal < 2.0) {
-      md += `Lav inflasjon (${kpiVal.toFixed(1)}%) — kjøpekraften er godt bevart. Gunstig å planlegge større kjøp nå.\n\n`;
+      md += `Lav inflasjon (${kpiVal.toFixed(1)}%) — kjøpekraften bevares godt. Gunstig å planlegge større kjøp nå.\n\n`;
     } else {
-      md += `Moderat inflasjon (${kpiVal.toFixed(1)}%) — normalt press. Ingen spesielle tiltak nødvendig.\n\n`;
+      md += `Moderat inflasjon (${kpiVal.toFixed(1)}%) — normalt press på ${incomeStr}.\n\n`;
     }
   }
 
@@ -299,18 +399,19 @@ function generateAksjemarkedSection(metrics: MetricRow[]): string {
 // ============================================================================
 
 function generateReport(metrics: MetricRow[]): string {
+  const profile = loadProfile();
   const now = new Date().toISOString().replace("T", " ").split(".")[0];
 
   // Nøkkelmetrics for sammendrag
   const bnp = find(metrics, "KNRMakroHov_BNP");
-  const kpi = find(metrics, "14700_total");
+  const kpi = find(metrics, "14700_12mnd");          // 12-mnd endringstakt
   const kpiJae = find(metrics, "14700_jae");
   const ledighet = find(metrics, "13760_ledighet");
   const styringsrente = find(metrics, "NB_STYRINGSRENTE");
   const eurNok = find(metrics, "NB_EUR_NOK");
   const boligNasj = find(metrics, "OmsBorFriSalg_pris");
   const fyllingsgrad = find(metrics, "NVE_MAGASIN");
-  const strom = find(metrics, "NORDPOOL_NO1");
+  const strom = find(metrics, "STROM_NO1", "NORDPOOL_NO1");
   const brent = find(metrics, "BRENT_CRUDE");
   const osebx = find(metrics, "OSEBX");
 
@@ -346,7 +447,7 @@ function generateReport(metrics: MetricRow[]): string {
   if (osebx) md += `- **Oslo Børs (OSEBX)** er ${fmt(osebx)} (${pct(osebx.trend1y)} siste år)\n`;
 
   md += `\n---\n\n`;
-  md += generatePrivatøkonomiSection(metrics);
+  md += generatePrivatøkonomiSection(metrics, profile);
   md += `\n---\n\n`;
   md += generateAksjemarkedSection(metrics);
 
